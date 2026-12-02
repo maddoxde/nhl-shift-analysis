@@ -38,7 +38,7 @@ w = pd.concat(smooth(g) for _, g in w.groupby(["on_the_fly", "line"]))
 w.to_csv(RESULTS / "change_window.csv", index=False)
 
 x = w[w.on_the_fly & w.line].set_index("rel")
-fig, ax = chart("Tired lines get pinned, fresh lines push back",
+fig, ax = chart("5v5 expected goals before and after a line change",
                 f"xG for and against the changing team, per 60 minutes, around {x.changes.iloc[0]:,} line changes",
                 "Seconds relative to an on-the-fly line change (3+ skaters)",
                 "Data: NHL shift charts, MoneyPuck.com xG · 5v5, 2010-11 to 2024-25",

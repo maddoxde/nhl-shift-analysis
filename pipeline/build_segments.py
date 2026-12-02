@@ -72,9 +72,9 @@ SELECT * FROM '{SEGMENTS}'
 WHERE len(home_sk) = 5 AND len(away_sk) = 5 AND home_g = 1 AND away_g = 1 AND seconds > 0;
 
 CREATE TEMP TABLE shots AS
-SELECT GameID, time, team = home AS is_home, xGoal, is_5v5,
+SELECT s.GameID, s.time - CASE WHEN f.t IS NOT NULL AND s.timeSinceFaceoff > 0 THEN 0.5 ELSE 0 END AS time, team = home AS is_home, xGoal, is_5v5,
        homeTeamGoals + (goal = 1 AND team = home)::INT - awayTeamGoals - (goal = 1 AND team = away)::INT AS diff_after
-FROM '{SHOTS}';
+FROM '{SHOTS}' s LEFT JOIN faceoffs f ON f.GameID = s.GameID AND f.t = s.time;
 
 COPY (
     WITH xg AS (

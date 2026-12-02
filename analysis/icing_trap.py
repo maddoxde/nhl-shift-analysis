@@ -1,13 +1,8 @@
-"""Icing trap: is the long-shift penalty fatigue, or just units being pinned?
-
-After an icing, the icing team can't change and must take a faceoff in its own
-zone. Shift length is forced on them, and every case starts from the same spot.
-So if tired trapped units do much worse than fresh ones, that's fatigue.
+"""5v5 expected goals after an icing, grouped by average shift time.
 
 For each 5v5 icing, we take the trapped unit's average time on ice at the
 faceoff and count xG for and against over the next 30 seconds, cut short at the
-next faceoff or end of period. unit_rapm (summed same-season RAPM of the trapped
-skaters) checks that long-shift units aren't simply worse players.
+next faceoff or end of period. unit_rapm is the summed same-season RAPM of the trapped skaters.
 
 Outputs: results/icing_trap.csv, charts/icing_trap.png
 """
@@ -60,8 +55,11 @@ WITH outcome AS (
     SELECT tr.GameID, tr.t,
            coalesce(sum(s.xGoal) FILTER (WHERE (s.team = tr.home_team) = tr.home_iced), 0) AS xgf,
            coalesce(sum(s.xGoal) FILTER (WHERE (s.team = tr.home_team) <> tr.home_iced), 0) AS xga
-    FROM trap tr LEFT JOIN '{SHOTS}' s
-      ON s.GameID = tr.GameID AND s.is_5v5 AND s.time >= tr.t AND s.time < tr.t + tr.window_s
+    FROM trap tr LEFT JOIN (
+        SELECT s.*, s.time - CASE WHEN f.t IS NOT NULL AND s.timeSinceFaceoff > 0 THEN 0.5 ELSE 0 END AS event_t
+        FROM '{SHOTS}' s LEFT JOIN fo f ON s.GameID = f.GameID AND s.time = f.t
+    ) s
+      ON s.GameID = tr.GameID AND s.is_5v5 AND s.event_t >= tr.t AND s.event_t < tr.t + tr.window_s
     GROUP BY ALL
 )
 SELECT least(floor(a.trapped_age / 10) * 10, 70)::INT AS age_bin, count(*) AS icings,
@@ -79,7 +77,7 @@ res.to_csv(RESULTS / "icing_trap.csv", index=False)
 print(f"trap held (no trapped skater changed) in {held:.1%} of 5v5 icings")
 print(res.to_string(index=False))
 
-fig, ax = chart("Trapped after an icing: tired units bleed chances",
+fig, ax = chart("5v5 expected goals after an icing",
                 "5v5 xG for and against per 60 in the 30s after an icing, by how long the trapped unit had already been out",
                 "Trapped unit's average seconds on ice at the faceoff",
                 "Data: NHL shift charts, MoneyPuck.com xG · 5v5, 2010-11 to 2024-25",

@@ -160,11 +160,10 @@ input[type=range] { flex: 1; min-width: 0; accent-color: var(--ink); height: 28p
       <div class="chart" id="chart1"></div>
       <div class="legend"><span><i style="background:var(--for)"></i>xG for, changing team</span><span><i style="background:var(--against)"></i>xG against</span><span id="n1" class="note"></span></div>
     </div>
-    <p>Before an on-the-fly change, the tired line is usually pinned: chances against climb and its own offense dries up. Teams change once the puck leaves their end, so chances briefly drop near zero for both sides. The fresh line then takes over and out-chances the other team for the rest of the window.</p>
   </section>
 
   <section aria-labelledby="h-fatigue">
-    <h2 id="h-fatigue">When a shift turns</h2>
+    <h2 id="h-fatigue">Expected-goal share by shift length</h2>
     <div class="panel">
       <div class="scrub">
         <button class="play" id="play2" aria-label="Play"><svg viewBox="0 0 16 16"><path d="M3 1.5v13l11-6.5z"/></svg></button>
@@ -182,7 +181,7 @@ input[type=range] { flex: 1; min-width: 0; accent-color: var(--ink); height: 28p
       <div class="chart" id="chart2"></div>
       <div class="legend"><span><i style="background:var(--for)"></i>Share of 5v5 xG, by the team's average seconds on ice</span></div>
     </div>
-    <p>Across every 5v5 shot since 2010, a team wins about 58% of expected goals when its skaters are 10 to 20 seconds into a shift. It breaks even around 35 seconds and wins only about 30% by the one-minute mark. Part of this is fatigue and part is that pinned units can't get off, so long shifts and bad shifts feed each other.</p>
+    <p>The team’s 5v5 expected-goal share was 58% at 10 seconds, 49% at 35 seconds and 31% at 60 seconds of average shift time.</p>
   </section>
 
   <section class="method" aria-labelledby="h-method">
@@ -333,18 +332,10 @@ const chart1 = makeChart(document.getElementById("chart1"), {
 });
 const input1 = document.getElementById("t1");
 
-function phaseText(t, when) {
-  if (when === "stop") {
-    if (t < -3) return "Play leading up to the whistle";
-    if (t <= 2) return "Whistle, change, faceoff";
-    if (t <= 12) return "Faceoff scramble";
-    return "Back to normal flow";
-  }
-  if (t < -15) return "Old line out there, starting to tire";
-  if (t < -4) return "Old line pinned: chances against peak";
-  if (t <= 3) return "Puck leaves the zone, the change happens";
-  if (t <= 11) return "New line finds its legs";
-  return "Fresh legs take over";
+function phaseText(t) {
+  if (t < 0) return "Before the change";
+  if (t > 0) return "After the change";
+  return "At the change";
 }
 
 function update1() {
@@ -358,7 +349,7 @@ function update1() {
   document.getElementById("tug1").style.width = (share * 100).toFixed(1) + "%";
   document.getElementById("f1").textContent = fmt(f);
   document.getElementById("a1").textContent = fmt(a);
-  document.getElementById("phase1").textContent = phaseText(t, st.when);
+  document.getElementById("phase1").textContent = phaseText(t);
 }
 function redraw1() {
   const w = DATA.window[`${st.when}_${st.size}`];
@@ -394,11 +385,7 @@ function update2() {
   document.getElementById("clock2").textContent = `0:${String(t).padStart(2, "0")}`;
   document.getElementById("share2").textContent = pct(share);
   document.getElementById("tug2").style.width = (share * 100).toFixed(1) + "%";
-  document.getElementById("phase2").textContent =
-    t < 8 ? "Just over the boards" :
-    t < 25 ? "Prime of the shift" :
-    t < 38 ? "Edge drops off: break-even near 35s" :
-    t < 55 ? "Losing the shift" : "Stuck out there";
+
 }
 input2.addEventListener("input", update2);
 player(document.getElementById("play2"), input2, 90, update2);

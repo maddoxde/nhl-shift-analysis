@@ -2,9 +2,13 @@
 
 Each stint gives two rows, one per attacking team; target = attacking team's xG
 per 60. Columns: every skater as an attacker, every skater as a defender, plus
-controls for home ice, score state and how the stint started (offensive,
-neutral or defensive zone faceoff vs. on the fly). Weighted ridge regression,
-weights = stint length.
+controls for home ice, score state, how the stint started (offensive, neutral
+or defensive zone faceoff vs. on the fly) and each team's schedule fatigue
+(back-to-back, time zones crossed, games in the last week, overtime last game,
+pace of the last game). Weighted ridge regression, weights = stint length.
+
+The fatigue controls make this a fatigue-aware RAPM: player ratings are net of
+schedule spots, and the fatigue effects are estimated net of who was on the ice.
 
   off   = xG for per 60 added as an attacker (higher is better)
   def   = xG against per 60 prevented as a defender (higher is better)
@@ -21,20 +25,31 @@ import pandas as pd
 import scipy.sparse as sp
 from sklearn.linear_model import Ridge
 
-from common import RESULTS, SHIFTS, STINTS, connect
+from common import DATA, RESULTS, SHIFTS, SHOTS, STINTS, connect
 
 ALPHA = 2000  # cross-validation: 500-8000 are essentially tied
 SCORES = [-2, -1, 1, 2]  # tied is the baseline
 STARTS = ["O", "N", "D"]  # attacking team's zone; on the fly is the baseline
 FLIP = {"O": "D", "D": "O", "N": "N", "fly": "fly"}
+CONTEXT = ["b2b", "tz_shift", "games7", "prev_ot", "prev_pace"]  # prev_pace in units of 10 shots
+
+CONTROL_NAMES = (["home"] + [f"score{s:+d}" for s in SCORES] + [f"start_{z}" for z in STARTS]
+                 + [f"att_{c}" for c in CONTEXT] + [f"def_{c}" for c in CONTEXT])
 
 con = connect()
 
 
 def load(season):
+    ctx = ", ".join(f"h.{c}::DOUBLE AS home_{c}, a.{c}::DOUBLE AS away_{c}" for c in CONTEXT)
     df = con.sql(f"""
-        SELECT GameID, score_home, start, home_ids, away_ids, seconds, xg_home, xg_away
-        FROM '{STINTS}' WHERE Season = {season} AND NOT playoffs
+        SELECT s.GameID, score_home, start, home_ids, away_ids, seconds, xg_home, xg_away, {ctx}
+        FROM '{STINTS}' s
+        JOIN (SELECT DISTINCT GameID, home, away FROM '{SHOTS}') g USING (GameID)
+        JOIN (SELECT * REPLACE (prev_pace / 10 AS prev_pace) FROM '{DATA}/team_context.parquet') h
+          ON h.GameID = s.GameID AND h.team = g.home
+        JOIN (SELECT * REPLACE (prev_pace / 10 AS prev_pace) FROM '{DATA}/team_context.parquet') a
+          ON a.GameID = s.GameID AND a.team = g.away
+        WHERE s.Season = {season} AND NOT s.playoffs
     """).df()
     df["home"] = df.home_ids.str.split().map(lambda ids: [int(i) for i in ids])
     df["away"] = df.away_ids.str.split().map(lambda ids: [int(i) for i in ids])
@@ -53,7 +68,10 @@ def design(df, players):
     is_home = np.r_[np.ones(n), np.zeros(n)]
     score = np.r_[df.score_home, -df.score_home]
     start = np.r_[df.start, df.start.map(FLIP)]
-    controls = np.column_stack([is_home] + [score == s for s in SCORES] + [start == z for z in STARTS])
+    att = {c: np.r_[df[f"home_{c}"], df[f"away_{c}"]] for c in CONTEXT}
+    dfn = {c: np.r_[df[f"away_{c}"], df[f"home_{c}"]] for c in CONTEXT}
+    controls = np.column_stack([is_home] + [score == s for s in SCORES] + [start == z for z in STARTS]
+                               + [att[c] for c in CONTEXT] + [dfn[c] for c in CONTEXT])
     X = sp.hstack([X, sp.csr_matrix(controls.astype(float))]).tocsr()
 
     secs = np.r_[df.seconds, df.seconds].astype(float)
@@ -85,7 +103,7 @@ def cv(season=20222023, alphas=(500, 2000, 8000, 32000), folds=5):
 def run():
     names = dict(con.sql(f"SELECT player_id, any_value(player) FROM '{SHIFTS}' GROUP BY 1").fetchall())
     seasons = [s for (s,) in con.sql(f"SELECT DISTINCT Season FROM '{STINTS}' ORDER BY 1").fetchall()]
-    out = []
+    out, effects = [], []
     for season in seasons:
         df = load(season)
         players = players_in(df)
@@ -98,10 +116,15 @@ def run():
                             "toi_5v5_min": toi[players].round(1).values, "off": coef[:p], "def": -coef[p:2 * p]})
         res["total"] = res["off"] + res["def"]
         out.append(res)
-        controls = dict(zip(["home"] + [f"score{s:+d}" for s in SCORES] + [f"start_{z}" for z in STARTS], coef[2 * p:]))
-        print(season, {k: round(v, 2) for k, v in controls.items()}, flush=True)
+        effects.append(dict(zip(CONTROL_NAMES, coef[2 * p:]), season=season))
+        print(season, flush=True)
     RESULTS.mkdir(exist_ok=True)
     pd.concat(out).round(4).to_csv(RESULTS / "rapm_5v5.csv", index=False)
+    eff = pd.DataFrame(effects).set_index("season")
+    eff.round(4).to_csv(RESULTS / "rapm_context_effects.csv")
+    summary = pd.DataFrame({"mean": eff.mean(), "se": eff.std() / np.sqrt(len(eff))})
+    print("Control effects on the attacking team's xG per 60 (mean over seasons, SE across seasons):")
+    print(summary.round(3).to_string())
 
 
 if __name__ == "__main__":

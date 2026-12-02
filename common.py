@@ -1,4 +1,5 @@
 """Shared paths, database connection and chart style."""
+from functools import cache
 from pathlib import Path
 
 import duckdb
@@ -21,7 +22,9 @@ FOR, AGAINST = "#1f57b8", "#cc2a36"
 SURFACE, INK, INK2, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
 
 
+@cache
 def connect():
+    """One DuckDB connection per process (so query results never outlive it)."""
     con = duckdb.connect()
     con.execute("SET threads=8")
     return con

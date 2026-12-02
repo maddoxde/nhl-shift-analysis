@@ -33,7 +33,7 @@ curve["share"] = (100 * roll.xgf / roll.xg).round(2)
 curve[["sec", "share", "n"]].to_csv(RESULTS / "fatigue_curve.csv", index=False)
 
 even = curve.sec[curve.share < 50].iloc[0]
-fig, ax = chart("Shifts go bad fast after ~35 seconds",
+fig, ax = chart("5v5 expected-goal share by shift length",
                 "Share of 5v5 expected goals won, by how long a team's skaters have been on the ice (average)",
                 "Average seconds into shift", SOURCE)
 ax.plot(curve.sec, curve.share, color=FOR, linewidth=2.5)
@@ -48,14 +48,14 @@ rest = con.sql("""
 SELECT greatest(least(round((toi - opp_toi) / 5) * 5, 50), -50) AS diff, 100 * sum(xg * is_for) / sum(xg) AS share
 FROM t GROUP BY 1 ORDER BY 1
 """).df()
-fig, ax = chart("Rest advantage decides who wins the shift",
+fig, ax = chart("5v5 expected-goal share by difference in shift length",
                 "Share of 5v5 expected goals won, by difference in average time on ice vs. the opponent",
                 "Own average time on ice minus opponent's (seconds)", SOURCE)
 ax.plot(rest["diff"], rest.share, color=FOR, linewidth=2.5, marker="o", markersize=6,
         markeredgecolor="white", markeredgewidth=1.5)
 ax.axhline(50, color=INK2, linewidth=1, linestyle=(0, (4, 3)))
-ax.text(-48, 22, "← fresher than opponent", color=INK2, fontsize=9.5)
-ax.text(48, 22, "more tired →", color=INK2, fontsize=9.5, ha="right")
+ax.text(-48, 22, "← shorter shifts", color=INK2, fontsize=9.5)
+ax.text(48, 22, "longer shifts →", color=INK2, fontsize=9.5, ha="right")
 ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0f}%")
 ax.set_ylim(10, 90)
 save(fig, "rest_difference.png")
